@@ -96,6 +96,10 @@ function Test-PrivateIp([string]$ip) {
     return ($ip -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.)')
 }
 
+function Test-InBoot($t) {
+    return ($t -and $boot -and ([datetime]$t -ge $boot))
+}
+
 function Format-Date($d) {
     if ($d) { return $d.ToString('yyyy-MM-dd HH:mm') }
     return '-'
@@ -191,6 +195,8 @@ $profiles = @()
 $newProfileThisBoot = $false
 $newProfileName = ''
 $hotspotProfileThisBoot = $false
+$currentProfileCreated = $null
+$currentProfileLast = $null
 foreach ($k in @(Get-ChildItem $profRoot)) {
     $p = Get-ItemProperty -Path $k.PSPath
     if (-not $p) { continue }
@@ -205,12 +211,12 @@ foreach ($k in @(Get-ChildItem $profRoot)) {
         elseif ($name -match $hotspotRegex)    { $reason = 'Phone / hotspot-like name' }
     }
     if ($reason) {
-        $inBoot = ($last -and $boot -and ($last -ge $boot))
+        $inBoot = Test-InBoot $last
         if ($inBoot) { $hotspotProfileThisBoot = $true }
         $sev = if ($inBoot -and (((Get-Date) - $last).TotalHours -lt 24)) { 'High' } elseif ($inBoot) { 'Medium' } else { 'Info' }
         Add-Finding $sev 'Network Profile' ("Hotspot-like profile '{0}' - {1} - last connected {2}" -f $name, $reason, (Format-Date $last))
     }
-    if (-not $reason -and ($type -eq 'Wireless' -or $type -eq 'Wired') -and $created -and $boot -and ($created -ge $boot) -and $last -and ($last -ge $boot)) {
+    if (-not $reason -and ($type -eq 'Wireless' -or $type -eq 'Wired') -and $created -and (Test-InBoot $created) -and $last -and (Test-InBoot $last)) {
         $newProfileThisBoot = $true
         $newProfileName = $name
         Add-Finding Medium 'Network Profile' ("Network profile '{0}' was created and connected this boot session" -f $name)
@@ -218,7 +224,7 @@ foreach ($k in @(Get-ChildItem $profRoot)) {
     $profiles += [pscustomobject]@{ SSID = $name; Type = $type; Created = $created; LastConnected = $last; Reason = $reason }
 }
 $profiles = @($profiles | Sort-Object @{ Expression = { if ($_.LastConnected) { $_.LastConnected } else { [datetime]::MinValue } }; Descending = $true })
-$hotspotProfileCount = @($profiles | Where-Object { $_.Reason -and $_.LastConnected -and $boot -and ($_.LastConnected -ge $boot) }).Count
+$hotspotProfileCount = @($profiles | Where-Object { $_.Reason -and $_.LastConnected -and (Test-InBoot $_.LastConnected) }).Count
 
 $currentNames = @()
 foreach ($cp in @(Get-NetConnectionProfile)) {
@@ -236,6 +242,11 @@ if ($wlanRaw -match '(?im)^\s*BSSID\s*:\s*(.+?)\s*$') {
     $bssid = $Matches[1].Trim()
     $bssidLocal = Test-LocalMac $bssid
     if ($bssidLocal) { Add-Finding Medium 'Current Connection' ("AP BSSID {0} is a locally administered MAC" -f $bssid) }
+}
+$currentProfile = @($profiles | Where-Object { $_.SSID -eq $currentSsid } | Select-Object -First 1)
+if ($currentProfile.Count -gt 0) {
+    $currentProfileCreated = $currentProfile[0].Created
+    $currentProfileLast = $currentProfile[0].LastConnected
 }
 if ($currentSsid -and ($currentSsid -match $hotspotRegex -or $currentSsid -match $winDefaultRegex)) {
     Add-Finding High 'Current Connection' ("Wi-Fi SSID in use looks like a hotspot: '{0}'" -f $currentSsid)
@@ -344,6 +355,7 @@ $dhcpIsGw = $false
 $leaseText = '-'
 $leaseRecent = $false
 $leaseThisBoot = $false
+$leaseObtainedDt = $null
 $traceHit = ''
 $route = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 | Sort-Object RouteMetric | Select-Object -First 1)
 if ($route.Count -gt 0) {
@@ -367,11 +379,13 @@ if ($route.Count -gt 0) {
         if ($nicCfg[0].DHCPLeaseObtained) {
             $leaseText = "$($nicCfg[0].DHCPLeaseObtained)"
             $leaseRecent = (((Get-Date) - [datetime]$nicCfg[0].DHCPLeaseObtained).TotalHours -lt 4)
-            $leaseThisBoot = ($boot -and ([datetime]$nicCfg[0].DHCPLeaseObtained -ge $boot))
+            $leaseObtainedDt = [datetime]$nicCfg[0].DHCPLeaseObtained
+            $leaseThisBoot = Test-InBoot $leaseObtainedDt
             if ($gwLocal -and $nicCfg[0].DHCPLeaseExpires -and ((([datetime]$nicCfg[0].DHCPLeaseExpires) - ([datetime]$nicCfg[0].DHCPLeaseObtained)).TotalSeconds -eq 86400)) { $fpScore += 1; $fpReasons += 'DHCP lease lasts exactly 86400s with a local gateway MAC' }
         }
     }
     if ($dnsIsGw -and $dhcpIsGw -and $leaseRecent -and $leaseThisBoot) { $fpScore += 1; $fpReasons += 'DNS and DHCP both on gateway with lease under 4 h old this boot' }
+    if ($gwLocal -and $leaseThisBoot -and $currentProfileCreated -and $leaseObtainedDt -and (Test-InBoot $currentProfileCreated) -and ($leaseObtainedDt -ge $currentProfileCreated)) { $fpScore += 1; $fpReasons += 'DHCP lease obtained after the current profile was created this boot' }
     if ($newProfileThisBoot) { $fpScore += 2; $fpReasons += "new network profile this boot: $newProfileName" }
     if ($bssidLocal) { $fpScore += 1; $fpReasons += "AP BSSID $bssid is locally administered" }
     $wlanBootHit = $false
@@ -380,24 +394,25 @@ if ($route.Count -gt 0) {
         $wlanBootHit = ($wlanEvents.Count -gt 0)
     }
     if ($wlanBootHit -and ($newProfileThisBoot -or $hotspotProfileThisBoot)) { $fpScore += 1; $fpReasons += 'current SSID connected this boot with a new or hotspot-like profile' }
+    $monoHit = ''
     if (-not $SkipTrace -and $gwIp) {
         foreach ($target in @('1.1.1.1', '8.8.8.8')) {
             Write-Host ("Tracing route to {0}" -f $target) -ForegroundColor DarkGray
             $tr = (& tracert.exe -d -h 4 -w 500 $target 2>&1 | Out-String)
             $foundPublic = $false
+            $prevHop = $null
             foreach ($line in ($tr -split "`r?`n")) {
-                if ($foundPublic) { continue }
                 if ($line -match '^\s*(\d+)\s+(.*)$') {
                     $hopNum = [int]$Matches[1]
                     $rest = $Matches[2]
                     if ($rest -match '(\d+\.\d+\.\d+\.\d+)') {
                         $hopIp = $Matches[1]
-                        if (-not (Test-PrivateIp $hopIp)) {
-                            $times = @([regex]::Matches($rest, '(<1|\d+)\s*ms') | ForEach-Object { if ($_.Groups[1].Value -eq '<1') { 1 } else { [int]$_.Groups[1].Value } })
-                            if ($times.Count -gt 0) {
-                                $minT = ($times | Measure-Object -Minimum).Minimum
-                                if ($null -ne $minT -and $minT -le 2) { $traceHit = "$target hop $hopNum $hopIp ${minT}ms" }
-                            }
+                        $times = @([regex]::Matches($rest, '(<1|\d+)\s*ms') | ForEach-Object { if ($_.Groups[1].Value -eq '<1') { 1 } else { [int]$_.Groups[1].Value } })
+                        $minT = if ($times.Count -gt 0) { ($times | Measure-Object -Minimum).Minimum } else { $null }
+                        if ($prevHop -and $null -ne $minT -and $null -ne $prevHop.Min -and $minT -lt ($prevHop.Min - 5) -and -not $monoHit) { $monoHit = "$target hop $hopNum $hopIp ${minT}ms after hop $($prevHop.Num) $($prevHop.Min)ms" }
+                        if ($null -ne $minT) { $prevHop = [pscustomobject]@{ Num = $hopNum; Ip = $hopIp; Min = $minT } }
+                        if (-not (Test-PrivateIp $hopIp) -and -not $foundPublic) {
+                            if ($null -ne $minT -and $minT -le 2) { $traceHit = "$target hop $hopNum $hopIp ${minT}ms" }
                             $foundPublic = $true
                         }
                     }
@@ -405,6 +420,7 @@ if ($route.Count -gt 0) {
             }
         }
     }
+    if ($monoHit) { $fpScore += 1; $fpReasons += "trace time drops between hops: $monoHit" }
     $traceSuspect = $false
     if ($traceHit) {
         $fpScore += 2
@@ -429,6 +445,7 @@ if ($route.Count -gt 0) {
     Add-Extra 'DHCP lease obtained' $leaseText ''
     Add-Extra 'WLAN connect event this boot' "$wlanBootHit" $(if ($wlanBootHit) { 'warn' } else { '' })
     Add-Extra 'First public trace hop <=2ms' $(if ($traceHit) { $traceHit } else { 'None' }) $(if ($traceHit) { 'warn' } else { '' })
+    Add-Extra 'Trace time drop between hops' $(if ($monoHit) { $monoHit } else { 'None' }) $(if ($monoHit) { 'warn' } else { '' })
     Add-Extra 'Gateway fingerprint score' "$fpScore" $(if ($fpScore -ge 2) { 'warn' } else { '' })
     $fpText = ($fpReasons | Where-Object { $_ }) -join '; '
     if ($fpScore -ge 5) { Add-Finding High 'Gateway Fingerprint' ("Score {0} - {1}" -f $fpScore, $fpText) }
