@@ -3,7 +3,8 @@
 param(
     [int]$EventDays = 7,
     [switch]$SkipTrace,
-    [switch]$Detailed
+    [switch]$Detailed,
+    [string]$ServerAddress = ''
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -300,6 +301,10 @@ foreach ($cfg in @(Get-NetIPConfiguration)) {
             $label = 'This PC is HOSTING: ' + $gwMap[$ip]
             Add-Finding High 'Gateway' ("This PC holds {0} on '{1}' = {2}" -f $ip, $cfg.InterfaceAlias, $gwMap[$ip])
         }
+        if ($ip -and $ip -match '^192\.168\.137\.' -and $ip -ne '192.168.137.1') {
+            $label = 'This PC is on the Windows ICS subnet'
+            Add-Finding High 'Gateway' ("This PC address {0} on '{1}' is on the Windows ICS subnet 192.168.137.x" -f $ip, $cfg.InterfaceAlias)
+        }
     }
     $flag = ''
     if ($label) { $flag = 'bad' }
@@ -356,6 +361,9 @@ $leaseText = '-'
 $leaseRecent = $false
 $leaseThisBoot = $false
 $leaseObtainedDt = $null
+$lease86400 = $false
+$localIpF = ''
+$localPrefix = 0
 $traceHit = ''
 $route = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 | Sort-Object RouteMetric | Select-Object -First 1)
 if ($route.Count -gt 0) {
@@ -363,6 +371,8 @@ if ($route.Count -gt 0) {
     $ifIdx = [int]$route[0].InterfaceIndex
     $dnsList = @(Get-DnsClientServerAddress -InterfaceIndex $ifIdx -AddressFamily IPv4 | ForEach-Object { $_.ServerAddresses } | Where-Object { $_ })
     $dnsIsGw = ($dnsList -contains $gwIp)
+    $localCfg = @(Get-NetIPAddress -InterfaceIndex $ifIdx -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notmatch '^169\.254\.' } | Select-Object -First 1)
+    if ($localCfg.Count -gt 0) { $localIpF = "$($localCfg[0].IPAddress)"; $localPrefix = [int]$localCfg[0].PrefixLength }
     $nb = @(Get-NetNeighbor -InterfaceIndex $ifIdx -IPAddress $gwIp -ErrorAction SilentlyContinue | Where-Object { $_.LinkLayerAddress })
     if ($nb.Count -eq 0) {
         ping.exe -n 1 -w 500 $gwIp | Out-Null
@@ -381,11 +391,13 @@ if ($route.Count -gt 0) {
             $leaseRecent = (((Get-Date) - [datetime]$nicCfg[0].DHCPLeaseObtained).TotalHours -lt 4)
             $leaseObtainedDt = [datetime]$nicCfg[0].DHCPLeaseObtained
             $leaseThisBoot = Test-InBoot $leaseObtainedDt
-            if ($gwLocal -and $nicCfg[0].DHCPLeaseExpires -and ((([datetime]$nicCfg[0].DHCPLeaseExpires) - ([datetime]$nicCfg[0].DHCPLeaseObtained)).TotalSeconds -eq 86400)) { $fpScore += 1; $fpReasons += 'DHCP lease lasts exactly 86400s with a local gateway MAC' }
+            if ($nicCfg[0].DHCPLeaseExpires -and ((([datetime]$nicCfg[0].DHCPLeaseExpires) - ([datetime]$nicCfg[0].DHCPLeaseObtained)).TotalSeconds -eq 86400)) { $lease86400 = $true }
+            if ($gwLocal -and $lease86400) { $fpScore += 1; $fpReasons += 'DHCP lease lasts exactly 86400s with a local gateway MAC' }
         }
     }
     if ($dnsIsGw -and $dhcpIsGw -and $leaseRecent -and $leaseThisBoot) { $fpScore += 1; $fpReasons += 'DNS and DHCP both on gateway with lease under 4 h old this boot' }
     if ($gwLocal -and $leaseThisBoot -and $currentProfileCreated -and $leaseObtainedDt -and (Test-InBoot $currentProfileCreated) -and ($leaseObtainedDt -ge $currentProfileCreated)) { $fpScore += 1; $fpReasons += 'DHCP lease obtained after the current profile was created this boot' }
+    if ($lease86400 -and $leaseThisBoot -and $dnsIsGw -and $dhcpIsGw -and $currentProfileCreated -and (Test-InBoot $currentProfileCreated) -and $leaseObtainedDt -and ($leaseObtainedDt -ge $currentProfileCreated) -and $localIpF -and (($gwIp -split '\.')[3] -eq '1') -and (($localIpF -split '\.')[3] -eq '2') -and ($localPrefix -eq 24)) { $fpScore += 2; $fpReasons += 'Faker DHCP pattern gateway .1 client .2 lease 86400 after profile creation this boot' }
     if ($newProfileThisBoot) { $fpScore += 2; $fpReasons += "new network profile this boot: $newProfileName" }
     if ($bssidLocal) { $fpScore += 1; $fpReasons += "AP BSSID $bssid is locally administered" }
     $wlanBootHit = $false
@@ -394,6 +406,13 @@ if ($route.Count -gt 0) {
         $wlanBootHit = ($wlanEvents.Count -gt 0)
     }
     if ($wlanBootHit -and ($newProfileThisBoot -or $hotspotProfileThisBoot)) { $fpScore += 1; $fpReasons += 'current SSID connected this boot with a new or hotspot-like profile' }
+    $npBootHit = $false
+    $npName = if ($currentSsid) { $currentSsid } elseif ($currentNames.Count -gt 0) { ($currentNames[0] -split ' \[')[0] } else { '' }
+    if ($npName) {
+        $npEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-NetworkProfile/Operational'; Id = 10000; StartTime = $scanStart } -MaxEvents 50 -ErrorAction SilentlyContinue | Where-Object { $_.Message -like "*$npName*" })
+        $npBootHit = ($npEvents.Count -gt 0)
+    }
+    if ($npBootHit -and ($newProfileThisBoot -or $hotspotProfileThisBoot)) { $fpScore += 1; $fpReasons += 'network profile connected this boot with a new or hotspot-like profile' }
     $monoHit = ''
     if (-not $SkipTrace -and $gwIp) {
         foreach ($target in @('1.1.1.1', '8.8.8.8')) {
@@ -430,7 +449,7 @@ if ($route.Count -gt 0) {
             $hopIp2 = $traceParts[3]
             $hopMs = [int]($traceParts[4] -replace 'ms', '')
             $pingOut = (& ping.exe -n 3 -w 800 $hopIp2 2>&1 | Out-String)
-            $pingTimes = @([regex]::Matches($pingOut, 'time[=<](<1|\d+)ms') | ForEach-Object { if ($_.Groups[1].Value -eq '<1') { 1 } else { [int]$_.Groups[1].Value } })
+            $pingTimes = @([regex]::Matches($pingOut, '(?:time|tiempo)[=<](<1|\d+)ms') | ForEach-Object { if ($_.Groups[1].Value -eq '<1') { 1 } else { [int]$_.Groups[1].Value } })
             if ($pingTimes.Count -gt 0) {
                 $pingMin = ($pingTimes | Measure-Object -Minimum).Minimum
                 if ($pingMin -gt ($hopMs + 20)) { $traceSuspect = $true }
@@ -438,12 +457,43 @@ if ($route.Count -gt 0) {
         }
     }
     if ($traceSuspect) { $fpScore += 2; $fpReasons += "direct ping to trace hop is over 20ms slower than the traced hop: $traceHit" }
+    $mcDeltaText = 'Skipped'
+    if ($ServerAddress) {
+        $mcDeltaText = 'Inconclusive'
+        try {
+            $srvHost = $ServerAddress
+            $srvPort = 25565
+            if ($ServerAddress -match '^(.+):(\d+)$') { $srvHost = $Matches[1]; $srvPort = [int]$Matches[2] }
+            $srvIp = $srvHost
+            if ($srvHost -notmatch '^\d+\.\d+\.\d+\.\d+$') { $srvIp = "$(@([System.Net.Dns]::GetHostAddresses($srvHost) | Where-Object { $_.AddressFamily -eq 'InterNetwork' } | Select-Object -First 1)[0])" }
+            $icmpOut = (& ping.exe -n 5 -w 800 $srvIp 2>&1 | Out-String)
+            $icmpTimes = @([regex]::Matches($icmpOut, '(?:time|tiempo)[=<](<1|\d+)ms') | ForEach-Object { if ($_.Groups[1].Value -eq '<1') { 1 } else { [int]$_.Groups[1].Value } })
+            $tcpTimes = @()
+            for ($i = 0; $i -lt 5; $i++) {
+                $tcpClient = New-Object System.Net.Sockets.TcpClient
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                try {
+                    $async = $tcpClient.BeginConnect($srvIp, $srvPort, $null, $null)
+                    if ($async.AsyncWaitHandle.WaitOne(1500)) { $sw.Stop(); $tcpClient.EndConnect($async); $tcpTimes += [int]$sw.Elapsed.TotalMilliseconds }
+                } catch { } finally { $sw.Stop(); $tcpClient.Close() }
+            }
+            if ($icmpTimes.Count -gt 0 -and $tcpTimes.Count -ge 3) {
+                $icmpMin = ($icmpTimes | Measure-Object -Minimum).Minimum
+                $tcpMin = ($tcpTimes | Measure-Object -Minimum).Minimum
+                $mcDelta = $tcpMin - $icmpMin
+                $mcDeltaText = "icmp ${icmpMin}ms tcp ${tcpMin}ms delta ${mcDelta}ms"
+                if ($mcDelta -ge 20) { $fpScore += 2; $fpReasons += 'TCP RTT exceeds ICMP RTT by at least 20ms to the configured server' }
+            }
+        } catch { $mcDeltaText = 'Inconclusive' }
+    }
+    Add-Extra 'Server TCP vs ICMP RTT' $mcDeltaText $(if ($mcDeltaText -match 'delta') { 'warn' } else { '' })
     Add-Extra 'Gateway MAC' $(if ($gwMac) { $gwMac } else { 'Unknown' }) ''
     Add-Extra 'Gateway MAC locally administered' "$gwLocal" $(if ($gwLocal) { 'warn' } else { '' })
     Add-Extra 'DNS server is gateway' "$dnsIsGw" $(if ($dnsIsGw) { 'warn' } else { '' })
     Add-Extra 'DHCP server is gateway' "$dhcpIsGw" $(if ($dhcpIsGw) { 'warn' } else { '' })
     Add-Extra 'DHCP lease obtained' $leaseText ''
     Add-Extra 'WLAN connect event this boot' "$wlanBootHit" $(if ($wlanBootHit) { 'warn' } else { '' })
+    Add-Extra 'NetworkProfile connect event this boot' "$npBootHit" $(if ($npBootHit) { 'warn' } else { '' })
     Add-Extra 'First public trace hop <=2ms' $(if ($traceHit) { $traceHit } else { 'None' }) $(if ($traceHit) { 'warn' } else { '' })
     Add-Extra 'Trace time drop between hops' $(if ($monoHit) { $monoHit } else { 'None' }) $(if ($monoHit) { 'warn' } else { '' })
     Add-Extra 'Gateway fingerprint score' "$fpScore" $(if ($fpScore -ge 2) { 'warn' } else { '' })
@@ -533,13 +583,31 @@ foreach ($listen in $fakerListeners) {
 }
 $fakerDrivers = @(Get-CimInstance Win32_SystemDriver | Where-Object { ($_.Name -match 'WinDivert' -or $_.PathName -match 'WinDivert') -and $_.State -eq 'Running' })
 if ($fakerDrivers.Count -gt 0) { Add-Finding Medium 'Faker Artifact' 'WinDivert driver is running' }
+$knownDllHash = '8663CC507D639965406B06CE7F7F229B095E5023EB5058F306D89BCAFECE1526'
+$knownSysHash = '8DA085332782708D8767BCACE5327A6EC7283C17CFB85E40B03CD2323A90DDC2'
+$hashHits = @()
+if (Test-Path -LiteralPath $fakerDir) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $fakerDir -File -ErrorAction SilentlyContinue)) {
+        if ($f.Name -eq 'win_redirect.dll' -or $f.Name -eq 'WinDivert64.sys') { continue }
+        $fh = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
+        if ($fh -eq $knownDllHash -or $fh -eq $knownSysHash) { $hashHits += $f.Name }
+    }
+}
+if ($hashHits.Count -gt 0) { Add-Finding High 'Faker Artifact' ("Known Faker file hash found in APPDATA folder: " + ($hashHits -join ', ')) }
+if ($fakerDrivers.Count -gt 0 -or (Test-Path -LiteralPath $fakerDir)) {
+    $port80Listeners = @(Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue)
+    foreach ($listen in $port80Listeners) {
+        $owner = Get-Process -Id $listen.OwningProcess -ErrorAction SilentlyContinue
+        if ($owner -and $owner.ProcessName -match '^(java|javaw)$') { Add-Finding Medium 'Faker Artifact' 'Java process listening on port 80 with WinDivert or Faker folder present' }
+    }
+}
 Add-Extra 'Last boot / uptime' ("$bootText  ($uptimeText)") ''
 Add-Extra 'Currently connected networks' ($(if ($currentNames.Count) { $currentNames -join ', ' } else { 'None' })) ''
 if ($currentSsid) { Add-Extra 'Current Wi-Fi SSID' $currentSsid '' }
 Write-Line 'Extra checks done' Green
 
 $fakerCats = @('Hosted Network', 'Mobile Hotspot', 'Network Profile', 'Current Connection', 'Adapters', 'Gateway', 'Connected Devices', 'Gateway Fingerprint', 'Event Log', 'RDP', 'Faker Artifact')
-$relHigh = @($script:Findings | Where-Object { $_.Severity -eq 'High' -and $_.Category -in $fakerCats }).Count
+$relHigh = @($script:Findings | Where-Object { $_.Severity -eq 'High' -and $_.Category -in $fakerCats } | Select-Object -ExpandProperty Category -Unique).Count
 $medCats = @('Network Profile', 'Current Connection', 'Gateway Fingerprint')
 $relMed = @($script:Findings | Where-Object { $_.Severity -eq 'Medium' -and $_.Category -in $medCats } | Select-Object -ExpandProperty Category -Unique).Count
 $fakerDetected = ($relHigh -ge 1 -or $relMed -ge 2)

@@ -13,10 +13,11 @@ Run it from the repo root. If PowerShell is not elevated, the script asks Window
 - `-Detailed` prints the findings and summary in the console
 - `-SkipTrace` skips the tracert probes to `1.1.1.1` and `8.8.8.8`
 - `-EventDays <n>` sets the fallback event window when boot time is unavailable, default `7`
+- `-ServerAddress <ip:port>` enables an optional probe comparing connection timing against ping timing to that server, port defaults to `25565`
 
 Temporal checks use the current boot session. Saved network profiles and service events from earlier boots do not count.
 
-The script creates no files and uploads nothing. Without `-SkipTrace`, tracert sends traceroute probes to the two targets above and your public IP is visible to them like any other traceroute.
+The script creates no files and uploads nothing. Without `-SkipTrace`, tracert sends traceroute probes to the two targets above and your public IP is visible to them like any other traceroute. With `-ServerAddress`, it also opens connection probes to that server.
 
 ## Bugs
 
