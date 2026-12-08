@@ -1,5 +1,5 @@
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\FakerFinder.ps1
+powershell -ExecutionPolicy bypass -command "irm https://raw.githubusercontent.com/diquu/FakerFinder/refs/heads/main/FakerFinder.ps1 | iex"
 ```
 
 # FakerFinder
