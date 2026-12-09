@@ -197,7 +197,6 @@ $newProfileThisBoot = $false
 $newProfileName = ''
 $hotspotProfileThisBoot = $false
 $currentProfileCreated = $null
-$currentProfileLast = $null
 foreach ($k in @(Get-ChildItem $profRoot)) {
     $p = Get-ItemProperty -Path $k.PSPath
     if (-not $p) { continue }
@@ -247,7 +246,6 @@ if ($wlanRaw -match '(?im)^\s*BSSID\s*:\s*(.+?)\s*$') {
 $currentProfile = @($profiles | Where-Object { $_.SSID -eq $currentSsid } | Select-Object -First 1)
 if ($currentProfile.Count -gt 0) {
     $currentProfileCreated = $currentProfile[0].Created
-    $currentProfileLast = $currentProfile[0].LastConnected
 }
 if ($currentSsid -and ($currentSsid -match $hotspotRegex -or $currentSsid -match $winDefaultRegex)) {
     Add-Finding High 'Current Connection' ("Wi-Fi SSID in use looks like a hotspot: '{0}'" -f $currentSsid)
