@@ -22,3 +22,17 @@ jobs:
             exit 1
           }
           Write-Output "FakerFinder.ps1 parses cleanly"
+  lint:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+      - name: Run PSScriptAnalyzer (report only for now)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $results = Invoke-ScriptAnalyzer -Path FakerFinder.ps1 -Severity Warning,Error
+          $results | Format-Table RuleName, Severity, Line, Message -AutoSize | Out-String -Width 300 | Write-Output
+          Write-Output "findings: $($results.Count)"
