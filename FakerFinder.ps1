@@ -396,6 +396,7 @@ if ($route.Count -gt 0) {
     if ($dnsIsGw -and $dhcpIsGw -and $leaseRecent -and $leaseThisBoot) { $fpScore += 1; $fpReasons += 'DNS and DHCP both on gateway with lease under 4 h old this boot' }
     if ($gwLocal -and $leaseThisBoot -and $currentProfileCreated -and $leaseObtainedDt -and (Test-InBoot $currentProfileCreated) -and ($leaseObtainedDt -ge $currentProfileCreated)) { $fpScore += 1; $fpReasons += 'DHCP lease obtained after the current profile was created this boot' }
     if ($lease86400 -and $leaseThisBoot -and $dnsIsGw -and $dhcpIsGw -and $currentProfileCreated -and (Test-InBoot $currentProfileCreated) -and $leaseObtainedDt -and ($leaseObtainedDt -ge $currentProfileCreated) -and $localIpF -and (($gwIp -split '\.')[3] -eq '1') -and (($localIpF -split '\.')[3] -eq '2') -and ($localPrefix -eq 24)) { $fpScore += 2; $fpReasons += 'Faker DHCP pattern gateway .1 client .2 lease 86400 after profile creation this boot' }
+    elseif ($lease86400 -and $leaseThisBoot -and $dnsIsGw -and $dhcpIsGw -and $currentProfileCreated -and (Test-InBoot $currentProfileCreated) -and $leaseObtainedDt -and ($leaseObtainedDt -ge $currentProfileCreated) -and $localIpF -and ($localPrefix -eq 24) -and ($gwIp -match '^192\.168\.\d+\.1$')) { $fpScore += 1; $fpReasons += 'Faker DHCP pattern gateway 192.168.x.1 lease 86400 after profile creation this boot' }
     if ($newProfileThisBoot) { $fpScore += 2; $fpReasons += "new network profile this boot: $newProfileName" }
     if ($bssidLocal) { $fpScore += 1; $fpReasons += "AP BSSID $bssid is locally administered" }
     $wlanBootHit = $false
@@ -574,6 +575,8 @@ if (Test-Path -LiteralPath $fakerSys) { $artifactHits += 'WinDivert64.sys in the
 if ($artifactHits.Count -gt 0) { Add-Finding High 'Faker Artifact' ("Faker files found: " + ($artifactHits -join '; ')) }
 $javaFaker = @(Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" | Where-Object { $_.CommandLine -match 'faker' })
 if ($javaFaker.Count -gt 0) { Add-Finding High 'Faker Artifact' 'Java process command line contains faker' }
+$fakerProcess = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^faker(-.*)?\.exe$' -or $_.ExecutablePath -match 'faker' })
+if ($fakerProcess.Count -gt 0) { Add-Finding High 'Faker Artifact' ('Faker process running: ' + (($fakerProcess | ForEach-Object { $_.Name }) -join ', ')) }
 $fakerListeners = @(Get-NetTCPConnection -LocalPort 25565 -State Listen -ErrorAction SilentlyContinue)
 foreach ($listen in $fakerListeners) {
     $owner = Get-Process -Id $listen.OwningProcess -ErrorAction SilentlyContinue

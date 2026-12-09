@@ -1,6 +1,17 @@
 # FakerFinder
 
+![CI](https://img.shields.io/github/actions/workflow/status/diquu/FakerFinder/ci.yml?branch=main) ![License](https://img.shields.io/github/license/diquu/FakerFinder) ![Release](https://img.shields.io/github/v/release/diquu/FakerFinder)
+
 PowerShell check for the clean PC during a Minecraft screenshare. It prints `FAKER DETECTED` or `FAKER NOT DETECTED` and nothing else by default.
+
+## What it detects
+
+FakerFinder looks for traces left on the clean PC when it connects through a second PC running [Faker](https://github.com/o1seth/faker), a Minecraft MITM proxy:
+
+- the Windows ICS subnet and gateway (192.168.137.x)
+- Faker's built-in DHCP server in bypass mode: gateway at 192.168.x.1, a lease lasting exactly 86400 seconds, and the gateway also answering as DNS and DHCP server, obtained this boot after the network profile was created
+- hotspot-like SSIDs and network profiles created or connected this boot
+- Faker's own artifacts when the script runs on the PC that executed Faker: the `.faker` folder in APPDATA, the WinDivert driver, and a running Faker or Java process
 
 ## Install and run
 
@@ -35,7 +46,7 @@ The script creates no files and uploads nothing. Without `-SkipTrace`, tracert s
 
 ## Bugs
 
-Open an issue in this repository with the console output from `-Detailed` and your Windows version.
+Open an issue in this repository with the console output from `-Detailed` and your Windows version. Before pasting, remove your SSID, MAC addresses, IP addresses and hostname if you do not want them public.
 
 forked by diquu - Credits to `ROXI` :3
 
