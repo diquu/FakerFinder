@@ -40,3 +40,7 @@ Open an issue in this repository with the console output from `-Detailed` and yo
 forked by diquu - Credits to `ROXI` :3
 
 Based on [HotspotsViewer](https://github.com/AL4AROX/HotspotsViewer) by AL4AROX, original by Lily.
+
+## License
+
+MIT. See `LICENSE`.
