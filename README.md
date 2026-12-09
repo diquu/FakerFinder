@@ -1,12 +1,26 @@
-```powershell
-powershell -ExecutionPolicy bypass -command "irm https://raw.githubusercontent.com/diquu/FakerFinder/refs/heads/main/FakerFinder.ps1 | iex"
-```
-
 # FakerFinder
 
 PowerShell check for the clean PC during a Minecraft screenshare. It prints `FAKER DETECTED` or `FAKER NOT DETECTED` and nothing else by default.
 
+## Install and run
+
+Download `FakerFinder.ps1` from the [v0.1.0 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.0) and verify its SHA256 before running it:
+
+```
+5b83c73d4725e3775224b0a8cdaf1b332be5ef0a6922ae1fc600b33f1d4b9c23  FakerFinder.ps1
+```
+
+```powershell
+Get-FileHash .\FakerFinder.ps1 -Algorithm SHA256
+```
+
 Run it from the repo root. If PowerShell is not elevated, the script asks Windows for an elevation prompt.
+
+Advanced option, pinned to the release instead of a branch:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "irm https://github.com/diquu/FakerFinder/releases/download/v0.1.0/FakerFinder.ps1 | iex"
+```
 
 ## Options
 
