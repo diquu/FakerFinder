@@ -4,10 +4,10 @@ PowerShell check for the clean PC during a Minecraft screenshare. It prints `FAK
 
 ## Install and run
 
-Download `FakerFinder.ps1` from the [v0.1.0 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.0) and verify its SHA256 before running it:
+Download `FakerFinder.ps1` from the [v0.1.1 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.1) and verify its SHA256 before running it:
 
 ```
-5b83c73d4725e3775224b0a8cdaf1b332be5ef0a6922ae1fc600b33f1d4b9c23  FakerFinder.ps1
+0e42de482519c9aa556d8ac23e2993bb2c1dbcfef85312f1b624929126b3b3f2  FakerFinder.ps1
 ```
 
 ```powershell
@@ -19,7 +19,7 @@ Run it from the repo root. If PowerShell is not elevated, the script asks Window
 Advanced option, pinned to the release instead of a branch:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://github.com/diquu/FakerFinder/releases/download/v0.1.0/FakerFinder.ps1 | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://github.com/diquu/FakerFinder/releases/download/v0.1.1/FakerFinder.ps1 | iex"
 ```
 
 ## Options
