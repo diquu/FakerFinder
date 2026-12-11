@@ -27,10 +27,16 @@ Get-FileHash .\FakerFinder.ps1 -Algorithm SHA256
 
 Run it from the repo root. If PowerShell is not elevated, the script asks Windows for an elevation prompt.
 
-Advanced option, pinned to the release instead of a branch:
+Advanced options, pinned to the release instead of a branch:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -Command "irm https://github.com/diquu/FakerFinder/releases/download/v0.1.2/FakerFinder.ps1 | iex"
+```
+
+In an interactive PowerShell session, the scriptblock form forwards parameters such as `-Detailed`:
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/diquu/FakerFinder/releases/download/v0.1.2/FakerFinder.ps1))) -Detailed
 ```
 
 ## Options
@@ -51,6 +57,11 @@ Open an issue in this repository with the console output from `-Detailed` and yo
 forked by diquu - Credits to `ROXI` :3
 
 Based on [HotspotsViewer](https://github.com/AL4AROX/HotspotsViewer) by AL4AROX, original by Lily.
+
+## Releasing
+
+1. Set the new version in the `$downloadUrl` inside `FakerFinder.ps1` (the elevation relaunch for `iex` runs uses it) and in the install links above.
+2. Tag `v<version>`, publish `FakerFinder.ps1` plus its `SHA256SUMS.txt` as release assets, and update the hash in the install section.
 
 ## License
 
