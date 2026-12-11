@@ -15,20 +15,20 @@ FakerFinder looks for traces left on the clean PC when it connects through a sec
 
 ## Install and run
 
-Download `FakerFinder.ps1` from the [v0.1.3 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.3):
+Download `FakerFinder.ps1` from the [v0.1.4 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.4):
 
 Run it from the repo root. If PowerShell is not elevated, the script asks Windows for an elevation prompt.
 
 Advanced options, pinned to the release instead of a branch:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://github.com/diquu/FakerFinder/releases/download/v0.1.3/FakerFinder.ps1 | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://github.com/diquu/FakerFinder/releases/download/v0.1.4/FakerFinder.ps1 | iex"
 ```
 
 In an interactive PowerShell session, the scriptblock form forwards parameters such as `-Detailed`:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/diquu/FakerFinder/releases/download/v0.1.3/FakerFinder.ps1))) -Detailed
+& ([scriptblock]::Create((irm https://github.com/diquu/FakerFinder/releases/download/v0.1.4/FakerFinder.ps1))) -Detailed
 ```
 
 ## Options
