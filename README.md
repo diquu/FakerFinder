@@ -15,15 +15,7 @@ FakerFinder looks for traces left on the clean PC when it connects through a sec
 
 ## Install and run
 
-Download `FakerFinder.ps1` from the [v0.1.3 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.3) and verify its SHA256 before running it:
-
-```
-a469b974ad981f89b1cceaa3254c7f5ac7f7ccebc671bc62937ede25603d41af  FakerFinder.ps1
-```
-
-```powershell
-Get-FileHash .\FakerFinder.ps1 -Algorithm SHA256
-```
+Download `FakerFinder.ps1` from the [v0.1.3 release](https://github.com/diquu/FakerFinder/releases/tag/v0.1.3):
 
 Run it from the repo root. If PowerShell is not elevated, the script asks Windows for an elevation prompt.
 
@@ -61,7 +53,7 @@ Based on [HotspotsViewer](https://github.com/AL4AROX/HotspotsViewer) by AL4AROX,
 ## Releasing
 
 1. Set the new version in the `$downloadUrl` inside `FakerFinder.ps1` (the elevation relaunch for `iex` runs uses it) and in the install links above.
-2. Tag `v<version>`, publish `FakerFinder.ps1` plus its `SHA256SUMS.txt` as release assets, and update the hash in the install section.
+2. Tag `v<version>` and publish `FakerFinder.ps1` as a release asset.
 
 ## License
 

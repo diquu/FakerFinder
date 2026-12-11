@@ -27,7 +27,7 @@ function Invoke-FakerFinder {
             if ($SkipTrace) { $fwdText += ' -SkipTrace' }
             if ($Detailed) { $fwdText += ' -Detailed' }
             if ($ServerAddress) { $fwdText += " -ServerAddress '" + ($ServerAddress -replace "'", "''") + "'" }
-            $downloadUrl = 'https://github.com/diquu/FakerFinder/releases/download/v0.1.3/FakerFinder.ps1'
+            $downloadUrl = 'https://github.com/diquu/FakerFinder/releases/download/v0.1.4/FakerFinder.ps1'
             $inner = "& ([scriptblock]::Create((irm '$downloadUrl'))) $fwdText"
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner))
             Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded) -Verb RunAs -ErrorAction Stop
@@ -171,7 +171,7 @@ function Invoke-FakerFinder {
     }
 
     Write-Step 3 'Checking Mobile Hotspot service and tethering state...'
-    $svc = Get-Service -Name 'icssvc'
+    $svc = Get-Service -Name 'icssvc' -ErrorAction SilentlyContinue
     $svcState = 'Not present'
     if ($svc) { $svcState = $svc.Status.ToString() }
     $mobile = [ordered]@{ Service = $svcState; Tethering = 'Unknown'; Clients = 0; Profile = ''; ClientList = @() }
@@ -376,7 +376,7 @@ function Invoke-FakerFinder {
     $localIpF = ''
     $localPrefix = 0
     $traceHit = ''
-    $route = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 | Sort-Object RouteMetric | Select-Object -First 1)
+    $route = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1)
     if ($route.Count -gt 0) {
         $gwIp = "$($route[0].NextHop)"
         $ifIdx = [int]$route[0].InterfaceIndex
@@ -519,7 +519,7 @@ function Invoke-FakerFinder {
 
     Write-Step 8 'Running extra checks (ICS, event log, remote tools, VM)...'
 
-    $ics = Get-Service -Name 'SharedAccess'
+    $ics = Get-Service -Name 'SharedAccess' -ErrorAction SilentlyContinue
     $icsState = 'Not present'
     if ($ics) { $icsState = $ics.Status.ToString() }
     $icsFlag = ''
@@ -556,10 +556,10 @@ function Invoke-FakerFinder {
     } else {
         Add-Extra 'Remote-access tools running' 'None' ''
     }
-    if (Get-Process -Name 'mstsc') { Add-Finding Info 'Remote Tools' 'Remote Desktop client (mstsc) is open'; Add-Extra 'RDP client (mstsc)' 'Open' 'warn' }
+    if (Get-Process -Name 'mstsc' -ErrorAction SilentlyContinue) { Add-Finding Info 'Remote Tools' 'Remote Desktop client (mstsc) is open'; Add-Extra 'RDP client (mstsc)' 'Open' 'warn' }
 
     $rdpEnabled  = ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server').fDenyTSConnections -eq 0)
-    $rdpSessions = @(Get-NetTCPConnection -LocalPort 3389 -State Established)
+    $rdpSessions = @(Get-NetTCPConnection -LocalPort 3389 -State Established -ErrorAction SilentlyContinue)
     if ($rdpSessions.Count -gt 0) {
         Add-Finding High 'RDP' ('Active incoming RDP session(s): ' + (($rdpSessions | ForEach-Object { $_.RemoteAddress }) -join ', '))
         Add-Extra 'Incoming RDP session' (($rdpSessions | ForEach-Object { $_.RemoteAddress }) -join ', ') 'bad'
